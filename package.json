@@ -15,10 +15,12 @@
     "compile:contracts": "npm run compile --workspace=@aevum/contracts",
     "test:contracts": "npm test --workspace=@aevum/contracts",
     "deploy:aevum": "npm run deploy:aevum --workspace=@aevum/contracts",
+    "verify:aevum": "npm run verify:aevum --workspace=@aevum/contracts",
     "build:sdk": "npm run build --workspace=@aevum/agent-pay-sdk",
     "test:sdk": "npm test --workspace=@aevum/agent-pay-sdk",
     "dev:backend": "npm run dev --workspace=@aevum/backend",
     "test:backend": "npm test --workspace=@aevum/backend",
+    "test:e2e": "tsx backend/scripts/e2e-aevum-test.ts",
     "dev:frontend": "npm run dev --workspace=@aevum/frontend",
     "build:frontend": "npm run build --workspace=@aevum/frontend"
   },
