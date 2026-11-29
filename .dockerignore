@@ -1,0 +1,14 @@
+node_modules/
+.git/
+.env
+.env.local
+.next/
+dist/
+artifacts/
+cache/
+typechain-types/
+coverage/
+*.db
+*.log
+backend/data/
+

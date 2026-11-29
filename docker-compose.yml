@@ -1,29 +1,43 @@
 services:
   backend:
-    image: node:22-alpine
+    build:
+      context: .
+      dockerfile: Dockerfile.backend
     container_name: aevum-payguard-backend
-    working_dir: /app
-    volumes:
-      - .:/app
     env_file:
       - .env
+    environment:
+      - PORT=3001
+      - AUDIT_STORE_PATH=/app/backend/data/audit-store.json
     ports:
       - "3001:3001"
-    command: sh -c "npm ci && npm run build:sdk && npm run dev:backend"
+    volumes:
+      - aevum_audit_data:/app/backend/data
+      - ./deployments.json:/app/deployments.json:ro
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3001/api/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
     restart: unless-stopped
 
   frontend:
-    image: node:22-alpine
+    build:
+      context: .
+      dockerfile: Dockerfile.frontend
     container_name: aevum-payguard-frontend
-    working_dir: /app
-    volumes:
-      - .:/app
     env_file:
       - .env
+    environment:
+      - NEXT_PUBLIC_BACKEND_URL=http://localhost:3001
     ports:
       - "3000:3000"
+    volumes:
+      - ./deployments.json:/app/deployments.json:ro
     depends_on:
-      - backend
-    command: sh -c "npm run dev:frontend"
+      backend:
+        condition: service_healthy
     restart: unless-stopped
 
+volumes:
+  aevum_audit_data:

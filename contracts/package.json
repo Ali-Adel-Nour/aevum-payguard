@@ -6,10 +6,11 @@
     "compile": "hardhat compile",
     "test": "hardhat test",
     "deploy:aevum": "hardhat run scripts/deploy-aevum.ts --network aevumTestnet",
+    "verify:aevum": "hardhat run scripts/verify-aevum.ts --network aevumTestnet",
     "deploy:local": "hardhat run scripts/deploy-aevum.ts --network hardhat"
   },
   "dependencies": {
-    "@openzeppelin/contracts": "^5.6.1",
+    "@openzeppelin/contracts": "5.0.2",
     "dotenv": "^16.4.5"
   },
   "devDependencies": {

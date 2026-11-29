@@ -1,0 +1,31 @@
+FROM node:22-alpine AS builder
+WORKDIR /app
+ENV NEXT_TELEMETRY_DISABLED=1
+
+COPY package.json package-lock.json tsconfig.base.json ./
+COPY contracts/package.json ./contracts/package.json
+COPY sdk/package.json ./sdk/package.json
+COPY backend/package.json ./backend/package.json
+COPY frontend/package.json ./frontend/package.json
+
+RUN npm ci --ignore-scripts
+
+COPY frontend ./frontend
+RUN npm run build:frontend
+
+FROM node:22-alpine AS runner
+WORKDIR /app
+ENV NODE_ENV=production
+ENV NEXT_TELEMETRY_DISABLED=1
+
+COPY --from=builder /app/package.json ./package.json
+COPY --from=builder /app/node_modules ./node_modules
+COPY --from=builder /app/frontend/package.json ./frontend/package.json
+COPY --from=builder /app/frontend/.next ./frontend/.next
+COPY --from=builder /app/frontend/next.config.ts ./frontend/next.config.ts
+
+USER node
+EXPOSE 3000
+
+CMD ["npm", "run", "start", "--workspace=@aevum/frontend"]
+
