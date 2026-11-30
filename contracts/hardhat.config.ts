@@ -13,7 +13,7 @@ const config: HardhatUserConfig = {
   solidity: {
     version: "0.8.24",
     settings: {
-      evmVersion: "cancun",
+      evmVersion: "shanghai",
       viaIR: true,
       optimizer: {
         enabled: true,
@@ -30,6 +30,9 @@ const config: HardhatUserConfig = {
       chainId: 44005,
       accounts: [process.env.AEVUM_PRIVATE_KEY || DEFAULT_PLACEHOLDER_KEY],
     },
+  },
+  sourcify: {
+    enabled: false,
   },
   etherscan: {
     apiKey: {
