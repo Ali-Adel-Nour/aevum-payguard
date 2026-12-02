@@ -8,8 +8,11 @@
 [![Standard: ERC-8004](https://img.shields.io/badge/Standard-ERC--8004%20Trustless%20Agents-8b5cf6)](./contracts/contracts/ERC8004Registries.sol)
 [![Solidity: 0.8.24](https://img.shields.io/badge/Solidity-0.8.24%20(Shanghai)-363636)](./contracts/hardhat.config.ts)
 [![Tests: 40 Passing](https://img.shields.io/badge/Automated%20Tests-40%20Passing-22c55e)](#12-testing--verification-suite)
+[![Walkthrough: YouTube](https://img.shields.io/badge/Walkthrough-YouTube-ff0000?logo=youtube&logoColor=white)](https://youtu.be/j64vooBzq50)
 
 **Aevum PayGuard** provides deterministic financial guardrails and dispute settlement infrastructure for agent-to-agent (`A2A`) commerce using **`tUSD8`** stablecoins. Instead of trusting an autonomous agent with an unconstrained EOA wallet or irreversibly transferring stablecoins prior to deliverable verification, PayGuard enforces a **Dual-Firewall Architecture** across on-chain smart contracts, cryptographic audit canonicalization, and an off-chain adversarial prompt-injection firewall.
+
+> **Live Protocol Walkthrough:** [Watch the full QDay Aevum Testnet walkthrough on YouTube](https://youtu.be/j64vooBzq50)
 
 ---
 
