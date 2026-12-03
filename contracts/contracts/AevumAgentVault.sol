@@ -321,6 +321,8 @@ contract AevumAgentVault is ReentrancyGuard {
         }
 
         SessionPolicy storage policy = sessionPolicies[req.sessionKey];
+        if (!policy.active) revert SessionKeyInactive();
+        if (block.timestamp > policy.expiresAt) revert SessionKeyExpired();
         if (policy.minCounterpartyScore > 0) {
             (uint8 sellerScore, ) = reputationRegistry.getScoreByAddress(req.seller);
             if (sellerScore < policy.minCounterpartyScore) {
