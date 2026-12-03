@@ -45,6 +45,7 @@ contract AevumEscrowCourt is ReentrancyGuard, EIP712 {
 
     uint256 public constant ORACLE_TIMEOUT = 24 hours;
     uint256 public constant MAX_DURATION = 365 days;
+    uint256 public constant MAX_SIG_VALIDITY = 1 hours;
     uint16 public constant MAX_FEE_BPS = 500; // 5.00%
 
     bytes32 public constant VERDICT_TYPEHASH =
@@ -62,6 +63,7 @@ contract AevumEscrowCourt is ReentrancyGuard, EIP712 {
     address public feeRecipient;
     uint16 public protocolFeeBps;
 
+    mapping(address => bool) public authorizedVaults;
     mapping(bytes32 => EscrowDeal) private _deals;
 
     error OnlyOwner();
@@ -81,7 +83,9 @@ contract AevumEscrowCourt is ReentrancyGuard, EIP712 {
     error InvalidScore();
     error InvalidVerdictHash();
     error SignatureExpired();
+    error SigDeadlineTooFar();
     error InvalidValidatorSignature();
+    error UnauthorizedVault();
     error UnauthorizedRefundCaller();
     error DeadlineNotPassed();
     error OracleGracePeriodNotPassed();
@@ -109,6 +113,7 @@ contract AevumEscrowCourt is ReentrancyGuard, EIP712 {
     );
     event EscrowRefunded(bytes32 indexed dealId, address indexed recipient, uint256 amount, string reason);
     event ValidatorUpdated(address indexed oldValidator, address indexed newValidator);
+    event AuthorizedVaultUpdated(address indexed vault, bool allowed);
     event ProtocolFeeUpdated(uint16 newFeeBps, address indexed newFeeRecipient);
     event OwnershipTransferStarted(address indexed previousOwner, address indexed newOwner);
     event OwnershipTransferred(address indexed previousOwner, address indexed newOwner);
@@ -181,6 +186,7 @@ contract AevumEscrowCourt is ReentrancyGuard, EIP712 {
         uint256 durationSeconds,
         string calldata criteriaHash
     ) external nonReentrant returns (bytes32 dealId) {
+        if (!authorizedVaults[msg.sender]) revert UnauthorizedVault();
         if (buyerOwner == address(0)) revert InvalidAddress();
         return _createEscrow(buyerOwner, msg.sender, dealSalt, seller, token, amount, durationSeconds, criteriaHash);
     }
@@ -230,6 +236,7 @@ contract AevumEscrowCourt is ReentrancyGuard, EIP712 {
         bytes calldata signature
     ) external nonReentrant {
         if (block.timestamp > sigDeadline) revert SignatureExpired();
+        if (sigDeadline > block.timestamp + MAX_SIG_VALIDITY) revert SigDeadlineTooFar();
 
         bytes32 structHash = keccak256(
             abi.encode(
@@ -281,6 +288,12 @@ contract AevumEscrowCourt is ReentrancyGuard, EIP712 {
         address old = aiValidator;
         aiValidator = newValidator;
         emit ValidatorUpdated(old, newValidator);
+    }
+
+    function setAuthorizedVault(address vault, bool allowed) external onlyOwner {
+        if (vault == address(0)) revert InvalidAddress();
+        authorizedVaults[vault] = allowed;
+        emit AuthorizedVaultUpdated(vault, allowed);
     }
 
     function updateProtocolFee(uint16 newFeeBps, address newFeeRecipient) external onlyOwner {
@@ -407,14 +420,16 @@ contract AevumEscrowCourt is ReentrancyGuard, EIP712 {
         }
 
         uint256 sellerAgentId = identityRegistry.primaryAgentIdOf(deal.seller);
-        validationRegistry.recordDirectValidation(
-            sellerAgentId,
-            validatorUsed,
-            score,
-            verdictHash,
-            deal.criteriaHash,
-            reasoningURI
-        );
+        if (sellerAgentId != 0) {
+            validationRegistry.recordDirectValidation(
+                sellerAgentId,
+                validatorUsed,
+                score,
+                verdictHash,
+                deal.criteriaHash,
+                reasoningURI
+            );
+        }
         reputationRegistry.recordAddressFeedback(
             deal.seller,
             deal.buyer,

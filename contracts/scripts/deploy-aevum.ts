@@ -93,6 +93,9 @@ async function main() {
   console.log(`✅ AevumAgentVault:              ${vaultAddress}`);
   console.log(`   Explorer: ${EXPLORER_BASE}/address/${vaultAddress}`);
 
+  await (await escrowCourt.setAuthorizedVault(vaultAddress, true)).wait();
+  console.log("✅ Authorized AevumAgentVault in AevumEscrowCourt");
+
   const manifest = {
     network: network.name,
     chainId,

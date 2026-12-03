@@ -206,6 +206,24 @@ export function decodePayGuardError(err: unknown): DecodedPayGuardError {
                 "The seller still has time remaining to submit a deliverable before timeout refund unlocks.",
               remediation: "Wait until deal.deadline passes to claim an expired refund.",
             };
+          case "UnauthorizedVault":
+            return {
+              code: "UNAUTHORIZED_VAULT",
+              title: "Unauthorized Escrow Vault Caller",
+              message:
+                "Only vaults allowlisted on AevumEscrowCourt may invoke createEscrowFor.",
+              remediation:
+                "Authorize the AevumAgentVault address via escrowCourt.setAuthorizedVault(vault, true).",
+            };
+          case "SigDeadlineTooFar":
+            return {
+              code: "SIG_DEADLINE_TOO_FAR",
+              title: "Validator Signature Deadline Exceeds Maximum TTL",
+              message:
+                "The EIP-712 verdict sigDeadline exceeds the on-chain MAX_SIG_VALIDITY window.",
+              remediation:
+                "Re-sign the verdict with a shorter sigDeadline within MAX_SIG_VALIDITY (1 hour).",
+            };
           default:
             return {
               code: parsed.name.toUpperCase(),

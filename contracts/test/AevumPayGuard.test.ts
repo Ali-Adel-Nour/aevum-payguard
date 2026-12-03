@@ -47,6 +47,7 @@ describe("Aevum PayGuard — Full Protocol & Safety Suite", function () {
       await reputationRegistry.getAddress(),
       await escrowCourt.getAddress()
     );
+    await escrowCourt.setAuthorizedVault(await vault.getAddress(), true);
 
     // Fund vault with 500 tUSD8 from owner
     await tusd8.connect(owner).approve(await vault.getAddress(), usd("500"));
@@ -856,6 +857,182 @@ describe("Aevum PayGuard — Full Protocol & Safety Suite", function () {
       await escrowCourt.connect(owner).transferOwnership(stranger.address);
       await escrowCourt.connect(stranger).acceptOwnership();
       expect(await escrowCourt.owner()).to.equal(stranger.address);
+    });
+  });
+
+  describe("6. v1.1 External Security Audit Hardening", function () {
+    it("H-01 Fix: blocks approveQueuedPayment if the session key was revoked or expired after queueing", async function () {
+      const { vault, tusd8, owner, sessionAgent, sellerGood } =
+        await loadFixture(deployProtocolFixture);
+
+      const tusd8Addr = await tusd8.getAddress();
+      const expiresAt = BigInt(await time.latest()) + BigInt(ONE_DAY * 3);
+      await vault
+        .connect(owner)
+        .configureSessionKey(sessionAgent.address, usd("100"), usd("200"), usd("25"), expiresAt, 70, true);
+
+      // 1. Queue request, then revoke key via Kill-Switch -> approve must revert SessionKeyInactive
+      const tx1 = await vault
+        .connect(sessionAgent)
+        .executeScopedEscrow(ethers.id("h01-revoked"), sellerGood.address, tusd8Addr, usd("60"), ONE_HOUR, "ipfs://h01-1");
+      const r1 = await tx1.wait();
+      const reqRevoked = r1!.logs
+        .map((l) => {
+          try {
+            return vault.interface.parseLog(l);
+          } catch {
+            return null;
+          }
+        })
+        .find((p) => p?.name === "PaymentQueuedForApproval")!.args.requestId as string;
+
+      await vault.connect(owner).revokeSessionKey(sessionAgent.address);
+      await expect(vault.connect(owner).approveQueuedPayment(reqRevoked)).to.be.revertedWithCustomError(
+        vault,
+        "SessionKeyInactive"
+      );
+
+      // 2. Reconfigure with short 1-hour expiry, queue, then advance past expiry (< 24h approval TTL)
+      const shortExpiry = BigInt(await time.latest()) + BigInt(ONE_HOUR);
+      await vault
+        .connect(owner)
+        .configureSessionKey(sessionAgent.address, usd("100"), usd("200"), usd("25"), shortExpiry, 70, true);
+
+      const tx2 = await vault
+        .connect(sessionAgent)
+        .executeScopedEscrow(ethers.id("h01-expired"), sellerGood.address, tusd8Addr, usd("60"), ONE_HOUR, "ipfs://h01-2");
+      const r2 = await tx2.wait();
+      const reqExpired = r2!.logs
+        .map((l) => {
+          try {
+            return vault.interface.parseLog(l);
+          } catch {
+            return null;
+          }
+        })
+        .find((p) => p?.name === "PaymentQueuedForApproval")!.args.requestId as string;
+
+      await time.increase(ONE_HOUR + 1);
+      await expect(vault.connect(owner).approveQueuedPayment(reqExpired)).to.be.revertedWithCustomError(
+        vault,
+        "SessionKeyExpired"
+      );
+    });
+
+    it("M-02 Fix: restricts createEscrowFor to authorizedVaults allowlist", async function () {
+      const { vault, escrowCourt, tusd8, owner, sessionAgent, sellerGood, stranger } =
+        await loadFixture(deployProtocolFixture);
+
+      const tusd8Addr = await tusd8.getAddress();
+      await tusd8.mint(stranger.address, usd("50"));
+      await tusd8.connect(stranger).approve(await escrowCourt.getAddress(), usd("50"));
+
+      await expect(
+        escrowCourt
+          .connect(stranger)
+          .createEscrowFor(owner.address, ethers.id("spoof-buyer"), sellerGood.address, tusd8Addr, usd("10"), ONE_HOUR, "ipfs://m02")
+      ).to.be.revertedWithCustomError(escrowCourt, "UnauthorizedVault");
+
+      // De-authorizing an existing vault also blocks vault-backed funding until re-authorized
+      await escrowCourt.connect(owner).setAuthorizedVault(await vault.getAddress(), false);
+      const expiresAt = BigInt(await time.latest()) + BigInt(ONE_DAY);
+      await vault
+        .connect(owner)
+        .configureSessionKey(sessionAgent.address, usd("50"), usd("100"), 0, expiresAt, 70, true);
+
+      await expect(
+        vault
+          .connect(sessionAgent)
+          .executeScopedEscrow(ethers.id("deauth-vault"), sellerGood.address, tusd8Addr, usd("10"), ONE_HOUR, "ipfs://m02-2")
+      ).to.be.revertedWithCustomError(escrowCourt, "UnauthorizedVault");
+    });
+
+    it("M-03 Fix: caps resolveEscrowWithSig deadline to MAX_SIG_VALIDITY (1 hour)", async function () {
+      const { vault, escrowCourt, tusd8, owner, sessionAgent, sellerGood, aiValidator, stranger } =
+        await loadFixture(deployProtocolFixture);
+
+      const tusd8Addr = await tusd8.getAddress();
+      const expiresAt = BigInt(await time.latest()) + BigInt(ONE_DAY);
+      await vault
+        .connect(owner)
+        .configureSessionKey(sessionAgent.address, usd("50"), usd("100"), 0, expiresAt, 70, true);
+
+      const salt = ethers.id("sig-ttl-cap");
+      await vault
+        .connect(sessionAgent)
+        .executeScopedEscrow(salt, sellerGood.address, tusd8Addr, usd("20"), ONE_HOUR, "ipfs://m03");
+
+      const dealId = await escrowCourt.computeDealId(await vault.getAddress(), salt);
+      await escrowCourt.connect(sellerGood).submitDeliverable(dealId, "ipfs://work-m03");
+
+      const tooFarDeadline = BigInt(await time.latest()) + BigInt(2 * ONE_HOUR);
+      const verdictHash = ethers.id("verdict-m03");
+      const reasoningURI = "ipfs://reason-m03";
+
+      const networkInfo = await ethers.provider.getNetwork();
+      const sig = await aiValidator.signTypedData(
+        {
+          name: "AevumEscrowCourt",
+          version: "1",
+          chainId: networkInfo.chainId,
+          verifyingContract: await escrowCourt.getAddress(),
+        },
+        {
+          Verdict: [
+            { name: "dealId", type: "bytes32" },
+            { name: "approved", type: "bool" },
+            { name: "score", type: "uint8" },
+            { name: "verdictHash", type: "bytes32" },
+            { name: "reasoningURIHash", type: "bytes32" },
+            { name: "sigDeadline", type: "uint256" },
+          ],
+        },
+        {
+          dealId,
+          approved: true,
+          score: 90,
+          verdictHash,
+          reasoningURIHash: ethers.keccak256(ethers.toUtf8Bytes(reasoningURI)),
+          sigDeadline: tooFarDeadline,
+        }
+      );
+
+      await expect(
+        escrowCourt
+          .connect(stranger)
+          .resolveEscrowWithSig(dealId, true, 90, verdictHash, reasoningURI, tooFarDeadline, sig)
+      ).to.be.revertedWithCustomError(escrowCourt, "SigDeadlineTooFar");
+    });
+
+    it("L-01 Fix: skips recordDirectValidation when seller is unregistered (agentId == 0)", async function () {
+      const { vault, escrowCourt, validationRegistry, reputationRegistry, tusd8, owner, sessionAgent, aiValidator, stranger } =
+        await loadFixture(deployProtocolFixture);
+
+      // stranger has no registered ERC-8004 identity (primaryAgentIdOf == 0)
+      const tusd8Addr = await tusd8.getAddress();
+      const expiresAt = BigInt(await time.latest()) + BigInt(ONE_DAY);
+      await vault
+        .connect(owner)
+        .configureSessionKey(sessionAgent.address, usd("50"), usd("100"), 0, expiresAt, 0, true);
+
+      const salt = ethers.id("unregistered-seller-l01");
+      await vault
+        .connect(sessionAgent)
+        .executeScopedEscrow(salt, stranger.address, tusd8Addr, usd("15"), ONE_HOUR, "ipfs://l01");
+
+      const dealId = await escrowCourt.computeDealId(await vault.getAddress(), salt);
+      await escrowCourt.connect(stranger).submitDeliverable(dealId, "ipfs://work-l01");
+
+      await escrowCourt.connect(aiValidator).resolveEscrow(dealId, true, 88, ethers.id("v-l01"), "ipfs://r-l01");
+
+      // Payout & address reputation still succeeded, while ValidationRegistry was NOT polluted with agentId = 0
+      const [score, count] = await reputationRegistry.getScoreByAddress(stranger.address);
+      expect(score).to.equal(88);
+      expect(count).to.equal(1n);
+      await expect(validationRegistry.getValidation(1n)).to.be.revertedWithCustomError(
+        validationRegistry,
+        "ValidationNotFound"
+      );
     });
   });
 });
